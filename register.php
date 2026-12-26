@@ -4,7 +4,13 @@ if (!empty($_SESSION['admin_id'])) {
     redirect('dashboard.php');
 }
 $error = '';
-$locked = (int) db_select(db(), 'SELECT COUNT(*) AS total FROM admins')->fetch_assoc()['total'] > 0;
+$locked = false;
+try {
+    $locked = (int) db_select(db(), 'SELECT COUNT(*) AS total FROM admins')->fetch_assoc()['total'] > 0;
+} catch (RuntimeException | mysqli_sql_exception $exception) {
+    error_log('Unable to check admin registration status: ' . $exception->getMessage());
+    $error = 'Registration is temporarily unavailable. Please check the database configuration and import database.sql.';
+}
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
     if ($locked) {
@@ -17,8 +23,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($name === '' || strlen($name) > 100 || !filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($password) < 10 || $password !== $confirmation) {
             $error = 'Enter a name and valid email, and use a password of at least 10 characters that matches the confirmation.';
         } else {
-            $connection = db();
+            $connection = null;
             try {
+                $connection = db();
                 $connection->begin_transaction();
                 $guard = db_select($connection, 'SELECT id FROM admin_setup_guard WHERE id = 1 FOR UPDATE');
                 if ($guard->num_rows !== 1) {
@@ -48,11 +55,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 } catch (mysqli_sql_exception $cleanupException) {
                     error_log('Unable to roll back admin registration: ' . $cleanupException->getMessage());
                 }
-                if ((int) $exception->getCode() === 1062) {
+                if ((int) $exception->getCode() === 1062 || (int) ($exception->errno ?? 0) === 1062) {
                     $error = 'An admin account already uses that email address.';
                 } else {
-                    throw $exception;
+                    error_log('Admin registration failed: ' . $exception->getMessage());
+                    $error = 'Registration could not be completed. Please try again.';
                 }
+            } catch (RuntimeException $exception) {
+                if ($connection instanceof mysqli) {
+                    try {
+                        $connection->rollback();
+                    } catch (mysqli_sql_exception $cleanupException) {
+                        error_log('Unable to roll back admin registration: ' . $cleanupException->getMessage());
+                    }
+                }
+                error_log('Admin registration setup failed: ' . $exception->getMessage());
+                $error = 'Registration is temporarily unavailable. Please check the database configuration and import database.sql.';
             }
         }
     }
