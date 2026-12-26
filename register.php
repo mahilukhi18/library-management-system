@@ -11,7 +11,7 @@ try {
     error_log('Unable to check admin registration status: ' . $exception->getMessage());
     $error = 'Registration is temporarily unavailable. Please check the database configuration and import database.sql.';
 }
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     verify_csrf();
     if ($locked) {
         $error = 'Admin registration is closed because an admin account already exists.';
@@ -50,10 +50,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     redirect('dashboard.php');
                 }
             } catch (mysqli_sql_exception $exception) {
-                try {
-                    $connection->rollback();
-                } catch (mysqli_sql_exception $cleanupException) {
-                    error_log('Unable to roll back admin registration: ' . $cleanupException->getMessage());
+                if ($connection instanceof mysqli) {
+                    try {
+                        $connection->rollback();
+                    } catch (mysqli_sql_exception $cleanupException) {
+                        error_log('Unable to roll back admin registration: ' . $cleanupException->getMessage());
+                    }
                 }
                 if ((int) $exception->getCode() === 1062 || (int) ($exception->errno ?? 0) === 1062) {
                     $error = 'An admin account already uses that email address.';
