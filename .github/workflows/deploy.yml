@@ -21,7 +21,7 @@ jobs:
           password: ${{ secrets.FTP_PASSWORD }}
           protocol: ftp
           local-dir: ./
-          server : ftpupload.net
+          
           server-dir: /htdocs/
           exclude: |
             **/.git*
